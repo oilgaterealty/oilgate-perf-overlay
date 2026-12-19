@@ -1,0 +1,52 @@
+{
+  "updated_label": "SAMPLE",
+  "updated_epoch": 0,
+  "providers": {
+    "gemini": {
+      "weekly_pct_left": 78,
+      "state": "SAMPLE",
+      "reset_short": "5d",
+      "reset_label": "resets Mon 00:00 (sample)",
+      "colab_pct": 92,
+      "colab_raw": "920 CU",
+      "flow_pct": 85,
+      "flow_raw": "850 cr",
+      "free_pct": 100,
+      "free_raw": "100%",
+      "third_party_txt": "3P 90%",
+      "paid_raw": "$25.00",
+      "paid_pct": 75,
+      "tip": "Sample Gemini pool | Wire your own JSON feed in config/ai-usage.json"
+    },
+    "openai": {
+      "weekly_pct_left": 64,
+      "state": "SAMPLE",
+      "has_5h": true,
+      "five_hour_pct_left": 82,
+      "api_raw": "$18.50",
+      "api_pct": 62,
+      "api_mtd": 11.5,
+      "reset_short": "4d",
+      "reset_label": "resets Wed 00:00 (sample)",
+      "tip": "Sample OpenAI pool | 5-hour 82% left | API $18.50 remaining"
+    },
+    "claude": {
+      "weekly_pct_left": 81,
+      "state": "SAMPLE",
+      "has_5h": true,
+      "five_hour_pct_left": 90,
+      "api_raw": "$42.00",
+      "api_pct": 84,
+      "reset_short": "3d",
+      "reset_label": "resets Tue 00:00 (sample)",
+      "tip": "Sample Claude pool | 5-hour 90% left | API $42.00 remaining"
+    },
+    "grok": {
+      "weekly_pct_left": 72,
+      "state": "SAMPLE",
+      "reset_short": "6d",
+      "reset_label": "resets Sun 00:00 (sample)",
+      "tip": "Sample Grok pool | Weekly 72% left"
+    }
+  }
+}

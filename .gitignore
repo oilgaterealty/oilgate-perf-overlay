@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.bak*
+*.log
+.env
+.env.*
+config/ai-usage.json
+Skins/OilgatePerf/@Resources/state/*
+!Skins/OilgatePerf/@Resources/state/.gitkeep
+backups/
+evidence/
+health/

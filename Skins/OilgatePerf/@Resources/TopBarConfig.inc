@@ -1,0 +1,20 @@
+[Variables]
+; OilgatePerf TopBar toggles. Updated automatically by the bar; safe to edit by hand.
+ShowGrok=1
+ShowGemini=1
+ShowOpenAI=1
+ShowClaude=1
+ThemeMode=Auto
+SpeedPlan=Standard
+CollapseAI=0
+CollapsePC=0
+CollapseNet=0
+RawCo=0
+RawOaApi=0
+RawGmPd=0
+RawFl=0
+RawFr=0
+RawClApi=0
+ShowPills=1
+BgOpacityPct=25
+LabelMode=SYMBOLS
