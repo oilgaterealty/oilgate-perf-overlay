@@ -7,6 +7,12 @@
 -- V2.5: pill-free outlined sub-readouts, Grok reset Mid-Right, instant click toggles persisted.
 -- V2.6: AUTO theme flicker fix (see applyTheme / Initialize), PILLS ON/OFF, BG 0-100% dropdown,
 --       crisp PNG symbols with SYMBOLS/TEXT labels, 2-column control cluster, Settings dropdown.
+-- V2.9.1: Claude-to-Grok (any card-to-card) text clearance via CardAdvance; night pill base 150 -> 185 for contrast.
+-- V2.9.2: 4-band reset expiry palette retaining existing palette (green > 48h, yellow <= 48h, orange <= 24h,
+--         red <= 6h, gray unknown/passed); high-contrast PILLS OFF status inks (SubInk) >= 5.3:1 in Night & Light.
+-- V2.9: AI cards are sized from their measured sub-readouts (long reset / dollar text widens its card instead
+--       of spilling into the next one); PC PERF and SPEED are placed from their content extents with a tighter
+--       SEC_GAP on both sides of each separator; reset countdown pills are colored by time left (ResetBand).
 
 local BH = 74
 local DRAWER_Y = BH - 2
@@ -26,10 +32,14 @@ local TOGGLES = {
   ClApi = { flag = 'RawClApi', def = '1', stem = 'ClApi', show = 'ClApiShow', meter = 'ClApiTxt' },
 }
 local CARD_GAP, PAD = 7, 6
+-- V2.9.1 inter-card clearance: every card's orb glass starts ORB_LEFT px left of its X, and a right-column value
+-- (e.g. Claude's '15h 19m' reset) must end at least TEXT_CLEAR px before the NEXT card's first visible pixel.
+-- Only applies when a long value would otherwise crowd the next card; short values keep the plain CARD_GAP.
+local ORB_LEFT, TEXT_CLEAR = 3, 12
 local EDGE_IN = 9   -- keep drawers/menus off the bar's rounded corners so the join stays flush
 local PC_W, NET_W, PILL_W = 242, 150, 40
 local MAX_ROWS = 8
-local BADGE_W, LINE_DX = 72, 86
+local BADGE_W, LINE_DX = 78, 90
 
 -- V2.6 sub-readouts (must match Build-TopBar.py SUBS): name, card, x base, dx, align, symbol width, 5h row
 local SUB_GAP, SUB_ICON, DUO_W = 2, 9, 20
@@ -43,6 +53,13 @@ local SUBS = {
   { 'ClApi', 'Cl', 'ClX', 42, 'Left', SUB_ICON }, { 'ClRs', 'Cl', 'ClX', 42, 'Left', SUB_ICON },
   { 'Cl5h', 'Cl', 'ClX', 42, 'Left', SUB_ICON, true },
   { 'GkRs', 'Gk', 'GkX', 42, 'Left', SUB_ICON },
+}
+local SUB_COL_VAR = {
+  GmCo = 'GmColabCol', GmFl = 'GmFlowCol', Gm3p = 'Gm3pCol',
+  GmPd = 'GmPaidCol', GmRs = 'GmRsCol', GmFr = 'GmFreeCol',
+  OaApi = 'OaApiCol', OaRs = 'OaRsCol', Oa5h = 'Oa5hCol',
+  ClApi = 'ClApiCol', ClRs = 'ClRsCol', Cl5h = 'Cl5hCol',
+  GkRs = 'GkRsCol',
 }
 -- ring labels: name, section ('AI' card key / 'PC' / 'NET'), x base, ring center dx, symbol width
 local LABELS = {
@@ -63,7 +80,39 @@ local CTL = { SYMBOLS = { disp = 24, act = 30 }, TEXT = { disp = 62, act = 46 } 
 local BG_STOPS = { 0, 10, 25, 50, 75, 100 }
 local MENU_ROWS = 6
 
-local GREEN, ORANGE, RED, GRAY = '56,232,168', '255,150,40', '255,86,96', '118,128,142'
+-- V2.9 section geometry. Visible content of an expanded section relative to its X (orb glass images:
+-- first orb at +7, last orb ends at +235 (PC) / +143 (SPEED)). SEC_GAP = clear px on each side of a separator.
+local SEC_GAP = 5
+local PC_CONTENT, NET_CONTENT = { 7, 235 }, { 7, 143 }
+
+-- V2.9 reset countdown pills: color by time left (existing palette only). Minutes; overridable in TopBarConfig.inc.
+local RESET_SUBS = { GmRs = 'GeminiResetShort', OaRs = 'OpenAIResetShort', ClRs = 'ClaudeResetShort', GkRs = 'GrokResetShort' }
+
+local GREEN, YELLOW, ORANGE, RED, GRAY = '56,232,168', '255,190,60', '255,150,40', '255,86,96', '118,128,142'
+local SUB_INK_NIGHT = {
+  ['56,232,168'] = '56,232,168',
+  ['255,190,60'] = '255,196,68',
+  ['255,150,40'] = '255,158,56',
+  ['255,86,96'] = '255,104,112',
+  ['170,120,255'] = '186,142,255',
+  ['118,128,142'] = '182,194,210',
+  ['150,160,175'] = '194,204,218',
+}
+local SUB_INK_LIGHT = {
+  ['56,232,168'] = '10,116,76',
+  ['255,190,60'] = '142,86,0',
+  ['255,150,40'] = '166,70,0',
+  ['255,86,96'] = '178,26,40',
+  ['170,120,255'] = '106,50,186',
+  ['118,128,142'] = '64,74,90',
+  ['150,160,175'] = '76,86,102',
+}
+
+function SubInk(col, light)
+  col = tostring(col or GRAY)
+  if light then return SUB_INK_LIGHT[col] or '15,23,42' end
+  return SUB_INK_NIGHT[col] or '246,250,255'
+end
 local PLANS = {
   Standard = { tonumber(V('PlanPreset1Down', '100')) or 100, tonumber(V('PlanPreset1Up', '10')) or 10, V('PlanPreset1Label', 'Standard 100/10') },
   Gigabit  = { tonumber(V('PlanPreset2Down', '1000')) or 1000, tonumber(V('PlanPreset2Up', '40')) or 40, V('PlanPreset2Label', 'Gigabit 1000/40') },
@@ -71,6 +120,7 @@ local PLANS = {
 
 local cfgPath, counter, lastTheme, cache = nil, 0, nil, {}
 local themeChanges, themeInit, lastLight = 0, nil, nil
+local applySubColors
 local speed = { down = nil, up = nil, ping = nil, at = nil, failed = false }
 local menu, menuItems, menuHover = nil, {}, 0
 
@@ -136,20 +186,20 @@ end
 local THEMES = {
   light = { BarStroke = '255,255,255,190', BarOuter = '0,0,0,50', BarSpec = '255,255,255,200', BarShadow = '0,0,0,18',
             SubFill = '15,23,42,255',
-            Text = '14,18,26', Dim = '50,60,76', Edge = '255,255,255,235',
+            Text = '14,18,26', Dim = '50,60,76', Edge = '255,255,255,245',
             TrackDeep = '10,20,36,100', TrackRim = '255,255,255,218', TrackIn = '5,12,24,145',
             ArcSpec = '255,255,255,205', GlowA = '74',
             PillBg = '255,255,255,170', PillStroke = '0,0,0,62', PillHi = '255,255,255,225', PillShadow = '0,0,0,45',
-            PillBase = '255,255,255,175', PillTintA = '78', PillEdgeA = '235',
+            PillBase = '255,255,255,182', PillTintA = '76', PillEdgeA = '235',
             DrawerBg = '242,246,252,225', DrawerStroke = '0,0,0,62', MenuSel = '0,120,190,220',
             LogoTint = '22,26,34', Sep = '0,0,0,45' },
   night = { BarStroke = '255,255,255,70', BarOuter = '0,0,0,64', BarSpec = '255,255,255,70', BarShadow = '0,0,0,26',
             SubFill = '255,255,255,255',
-            Text = '246,250,255', Dim = '190,206,224', Edge = '0,0,0,235',
+            Text = '246,250,255', Dim = '190,206,224', Edge = '0,0,0,242',
             TrackDeep = '4,9,18,174', TrackRim = '198,224,255,122', TrackIn = '1,5,12,178',
             ArcSpec = '255,255,255,188', GlowA = '86',
             PillBg = '28,36,50,170', PillStroke = '255,255,255,85', PillHi = '255,255,255,135', PillShadow = '0,0,0,90',
-            PillBase = '10,14,22,150', PillTintA = '70', PillEdgeA = '210',
+            PillBase = '10,14,22,196', PillTintA = '70', PillEdgeA = '210',
             DrawerBg = '14,18,26,215', DrawerStroke = '255,255,255,62', MenuSel = '0,150,210,210',
             LogoTint = '255,255,255', Sep = '255,255,255,45' },
 }
@@ -218,7 +268,7 @@ local function applyTheme()
 end
 
 function OsThemeChanged()
-  if applyTheme() then SKIN:Bang('!UpdateMeter', '*'); SKIN:Bang('!Redraw') end
+  if applyTheme() then applySubColors(); SKIN:Bang('!UpdateMeter', '*'); SKIN:Bang('!Redraw') end
 end
 
 -- ---------------------------------------------------------------- speed (last result from health\speedtest.log)
@@ -281,6 +331,41 @@ function ApplySpeed()
   local _, c3 = pingBand(speed.ping); set('SpdPingCol', c3)
 end
 
+-- ---------------------------------------------------------------- reset countdown bands (V2.9)
+-- The feed writes compact countdowns (update-ai-usage.py reset_short): '2d 11h', '3h 15m', '26m', '--' when the
+-- reset is unknown or already passed, and a leading '~' when the reset time is an estimate. Parts are floored,
+-- so the parsed value is the lower bound of the real time left. The text itself is never changed here
+-- (the '~' estimate mark stays visible); only the pill / outline color follows the band.
+-- Returns band, color, minutes (nil when unknown), estimated flag.
+function ResetMinutes(txt)
+  txt = tostring(txt or ''):gsub('^%s+', ''):gsub('%s+$', '')
+  local est = false
+  if txt:sub(1, 1) == '~' then est = true; txt = txt:sub(2) end
+  local d, h = txt:match('^(%d+)d%s+(%d+)h$')
+  if d then return tonumber(d) * 1440 + tonumber(h) * 60, est end
+  local h2, m = txt:match('^(%d+)h%s+(%d+)m$')
+  if h2 then return tonumber(h2) * 60 + tonumber(m), est end
+  local m2 = txt:match('^(%d+)m$')
+  if m2 then return tonumber(m2), est end
+  return nil, est
+end
+
+function ResetBand(txt)
+  local mins, est = ResetMinutes(txt)
+  if mins == nil or mins <= 0 then return 'UNKNOWN', GRAY, nil, est end
+  if mins <= N('ResetUrgentMin', 360) then return 'URGENT', RED, mins, est end
+  if mins <= N('ResetCautionMin', 1440) then return 'CAUTION', ORANGE, mins, est end
+  if mins <= N('ResetSoonMin', 2880) then return 'SOON', YELLOW, mins, est end
+  return 'NORMAL', GREEN, mins, est
+end
+
+local function applyResetColors()
+  for sub, var in pairs(RESET_SUBS) do
+    local _, col = ResetBand(V(var, '--'))
+    set(sub .. 'Col', col)
+  end
+end
+
 -- ---------------------------------------------------------------- PC health bands
 local function loadBand(v, warn, crit)
   if v >= crit then return 'CRITICAL', RED end
@@ -317,7 +402,7 @@ local function writeState()
     .. '"c_free_pct":%.1f,"c_free_gb":%.1f,"c_total_gb":%.1f,"cpu_band":"%s","ram_band":"%s","gpu_band":"%s",'
     .. '"disk_band":"%s","c_free_band":"%s","speed_plan":"%s","plan_down_mbps":%d,"plan_up_mbps":%d,'
     .. '"down_mbps":%s,"up_mbps":%s,"ping_ms":%s,"speed_at":%s,"theme":"%s","theme_mode":"%s","os_light":%d,'
-    .. '"theme_init":"%s","theme_changes":%d,"pills":%s,"label_mode":"%s","bg_pct":%d,"bg_alpha":%d,"version":"2.8"}\n',
+    .. '"theme_init":"%s","theme_changes":%d,"pills":%s,"label_mode":"%s","bg_pct":%d,"bg_alpha":%d,"version":"2.9.2"}\n',
     os.time(), pc.cpu or 0, pc.ram or 0, pc.gpu or 0, pc.disk or 0, pc.free or 0, pc.freeGB or 0, pc.totalGB or 0,
     pc.cpuB or '', pc.ramB or '', pc.gpuB or '', pc.diskB or '', pc.freeB or '', V('SpeedPlan', 'Standard'),
     plan[1], plan[2], speed.down or 'null', speed.up or 'null', speed.ping or 'null', speed.at or 'null',
@@ -354,8 +439,24 @@ end
 
 local function showMeter(name, on) SKIN:Bang(on and '!ShowMeter' or '!HideMeter', name) end
 
--- PILLS ON: show each visible pill, drop the colored text border (text sits on the pill).
--- PILLS OFF: hide pills, V2.5 floating text bordered in its pacing color.
+-- PILLS ON: show each visible pill, drop the text border, use SubFill on status-tinted capsule.
+-- PILLS OFF: hide pills, draw theme-calibrated high-contrast status ink (SubInk) with crisp #Edge# halo (>= 5.3:1).
+applySubColors = function()
+  local on = pillsOn()
+  local light = (lastLight == true)
+  for _, s in ipairs(SUBS) do
+    local name = s[1]
+    local colVar = SUB_COL_VAR[name]
+    if on then
+      SKIN:Bang('!SetOption', name .. 'Txt', 'FontColor', '#SubFill#')
+      SKIN:Bang('!SetOption', name .. 'Txt', 'FontEffectColor', '#' .. colVar .. '#')
+    else
+      SKIN:Bang('!SetOption', name .. 'Txt', 'FontColor', SubInk(V(colVar, GRAY), light))
+      SKIN:Bang('!SetOption', name .. 'Txt', 'FontEffectColor', '#Edge#')
+    end
+  end
+end
+
 local function applyPills()
   local on = pillsOn()
   for _, s in ipairs(SUBS) do
@@ -363,6 +464,7 @@ local function applyPills()
     showMeter(s[1] .. 'Pill', on and vis)
     SKIN:Bang('!SetOption', s[1] .. 'Txt', 'StringEffect', on and 'None' or 'Border')
   end
+  applySubColors()
   set('PillsLbl', on and 'PILLS ON' or 'PILLS OFF')
 end
 
@@ -433,6 +535,82 @@ end
 -- ---------------------------------------------------------------- layout / collapse reflow
 local function showGroup(g, on) SKIN:Bang(on and '!ShowMeterGroup' or '!HideMeterGroup', g) end
 
+-- V2.9 measured card extent, relative to the card X: lo <= 0 (Gemini's right-aligned left column may reach
+-- past the card's left edge), hi >= CARD width (a long right-column value widens the card). Pill padding (3 px)
+-- is included whether pills are on or off, so toggling pills never moves anything.
+-- Third result (V2.9.1): tail = right edge of the card's last right-column glyph (0 when none), relative to X.
+function CardVisRight(c)
+  local visHi = (c == 'Gm' and GM_RING_DX or 0) + 41
+  for _, s in ipairs(SUBS) do
+    if s[2] == c and subVisible(s) and s[5] ~= 'Right' then
+      local m = SKIN:GetMeter(s[1] .. 'Txt')
+      local tw = m and m:GetW() or 0
+      if tw > 0 then visHi = math.max(visHi, s[4] + s[6] + SUB_GAP + tw + 3) end
+    end
+  end
+  for _, l in ipairs(LABELS) do
+    if l[2] == c then
+      if labelMode() == 'TEXT' then
+        local m = SKIN:GetMeter(l[1] .. 'Lbl')
+        local w = m and m:GetW() or 0
+        if w > 0 then visHi = math.max(visHi, l[4] + math.ceil((l[5] + 2 + w) / 2)) end
+      else
+        visHi = math.max(visHi, l[4] + math.ceil(l[5] / 2))
+      end
+    end
+  end
+  return visHi
+end
+
+function CardExtent(c)
+  local lo, hi, tail = 0, CARD[c], 0
+  for _, s in ipairs(SUBS) do
+    if s[2] == c and subVisible(s) then
+      local m = SKIN:GetMeter(s[1] .. 'Txt')
+      local tw = m and m:GetW() or 0
+      if tw > 0 then
+        if s[5] == 'Right' then
+          lo = math.min(lo, s[4] - tw - SUB_GAP - s[6] - 3)
+        else
+          hi = math.max(hi, s[4] + s[6] + SUB_GAP + tw + 3)
+          tail = math.max(tail, s[4] + s[6] + SUB_GAP + tw)
+        end
+      end
+    end
+  end
+  if labelMode() == 'TEXT' then
+    for _, l in ipairs(LABELS) do
+      if l[2] == c then
+        local m = SKIN:GetMeter(l[1] .. 'Lbl')
+        local w = m and m:GetW() or 0
+        if w > 0 then hi = math.max(hi, l[4] + math.ceil((l[5] + 2 + w) / 2)) end
+      end
+    end
+  end
+  return lo, hi, tail
+end
+
+-- V2.9.1: X advance from a card (extent hi, glyph tail) to the next card (extent lo_next). Normally
+-- hi + CARD_GAP; widened only as far as needed so the tail glyph keeps TEXT_CLEAR px before the next card's
+-- leftmost visible pixel (its orb glass at -ORB_LEFT, or a left column reaching further).
+function CardAdvance(hi, tail, loNext)
+  local leftVis = math.min(loNext or 0, -ORB_LEFT)
+  return math.max(hi + CARD_GAP, tail + TEXT_CLEAR - leftVis + (loNext or 0))
+end
+
+local extentKey = ''
+local function extentsNow()
+  local parts = {}
+  for _, c in ipairs(CARD_ORDER) do
+    if cardVisible(c) then
+      local lo, hi, tail = CardExtent(c)
+      local visHi = CardVisRight(c)
+      parts[#parts + 1] = c .. lo .. ':' .. hi .. ':' .. tail .. ':' .. visHi
+    end
+  end
+  return table.concat(parts, ',')
+end
+
 function Relayout()
   local x = 0
   -- AI USAGE
@@ -443,34 +621,68 @@ function Relayout()
     aiW = PILL_W + 8
   else
     showGroup('AIPill', false); showGroup('AI', true)
-    local cx = x + PAD
     for _, c in ipairs(CARD_ORDER) do
-      local on = V(CARD_SHOW[c], '1') ~= '0'
-      if on then
-        set(c .. 'X', cx)
-        cx = cx + CARD[c] + CARD_GAP
-      else
-        showGroup(c, false)
-      end
+      if V(CARD_SHOW[c], '1') == '0' then showGroup(c, false) end
     end
     if V('OaHas5h', '1') == '0' then showGroup('Oa5h', false) end
     if V('ClHas5h', '1') == '0' then showGroup('Cl5h', false) end
-    aiW = math.max(cx - x - CARD_GAP + PAD, 96)
+    -- measure the current texts before placing the cards (string widths do not depend on X)
+    applyPills(); layoutLabels()
+    SKIN:Bang('!UpdateMeterGroup', 'AI')
+    local vis = {}
+    for _, c in ipairs(CARD_ORDER) do
+      if V(CARD_SHOW[c], '1') ~= '0' then
+        local lo, hi, tail = CardExtent(c)
+        vis[#vis + 1] = { c, lo, hi, tail, CardVisRight(c) }
+      end
+    end
+    local cx = x + PAD
+    local right = x + PAD
+    for i, e in ipairs(vis) do
+      local cardX = cx - e[2]
+      set(e[1] .. 'X', cardX)
+      local nxt = vis[i + 1]
+      if nxt then
+        right = cardX + e[3]
+        local adv = CardAdvance(e[3], e[4], nxt[2])
+        set(e[1] .. 'HitW', math.min(e[3], adv))
+        cx = cardX + adv
+      else
+        right = cardX + e[5]
+        set(e[1] .. 'HitW', e[5])
+      end
+    end
+    extentKey = extentsNow()
+    aiW = math.max(right - x + SEC_GAP, 96)
   end
   set('AIW', aiW); x = x + aiW
   set('Sep1X', x); x = x + 1
-  -- PC PERF
-  set('PCX', x)
-  local pcW = PC_W
-  if V('CollapsePC', '0') == '1' then showGroup('PC', false); showGroup('PCPill', true); pcW = PILL_W + 8
-  else showGroup('PCPill', false); showGroup('PC', true) end
+  -- PC PERF: first orb SEC_GAP px after the separator, next separator SEC_GAP px after the last orb
+  local pcW
+  if V('CollapsePC', '0') == '1' then
+    showGroup('PC', false); showGroup('PCPill', true)
+    set('PCX', x); pcW = PILL_W + 8
+  else
+    showGroup('PCPill', false); showGroup('PC', true)
+    local px = x + SEC_GAP - PC_CONTENT[1]
+    set('PCX', px)
+    pcW = PC_CONTENT[2] + SEC_GAP
+    x = px
+  end
   set('PCW', pcW); x = x + pcW
   set('Sep2X', x); x = x + 1
   -- SPEED
-  set('NETX', x)
-  local netW = NET_W
-  if V('CollapseNet', '0') == '1' then showGroup('NET', false); showGroup('NETPill', true); netW = PILL_W + 8
-  else showGroup('NETPill', false); showGroup('NET', true) end
+  local netW
+  if V('CollapseNet', '0') == '1' then
+    showGroup('NET', false); showGroup('NETPill', true)
+    set('NETX', x); netW = PILL_W + 8
+  else
+    showGroup('NETPill', false); showGroup('NET', true)
+    local nx = x + SEC_GAP - NET_CONTENT[1]
+    set('NETX', nx)
+    netW = NET_CONTENT[2] + SEC_GAP
+    x = nx
+  end
   set('NETW', netW); x = x + netW
   set('Sep3X', x); x = x + 1
   -- controls: display column | action column (far right edge)
@@ -507,6 +719,7 @@ function CycleTheme()
   local nxt = { Auto = 'Light', Light = 'Night', Night = 'Auto' }
   persist('ThemeMode', nxt[V('ThemeMode', 'Auto')] or 'Auto')
   applyTheme()
+  applySubColors()
   SKIN:Bang('!UpdateMeter', '*'); SKIN:Bang('!Redraw')
 end
 
@@ -714,7 +927,7 @@ local function rowsFor(key)
   if key == 'Pills' then return { { '', GRAY, 'Pills ' .. (pillsOn() and 'ON' or 'OFF') .. dot .. 'click: status-colored pill boxes on / off' } }, 'CTLX' end
   if key == 'BgOp' then return { { '', GRAY, 'Background ' .. bgPct() .. '%' .. dot .. 'click: pick 0% (clear) to 100% (solid)' } }, 'CTLX' end
   if key == 'Set' then return { { '', GRAY, 'Settings: labels, pills, theme, background, Grok card, ISP plan' } }, 'CTLX' end
-  if key == 'Fix' then return { { '', GRAY, 'RES: launches your configured diagnostic action (default: Resource Monitor)' }, { '', GRAY, 'Customize CustomActionProgram in @Resources\\Variables.inc' } }, 'CTLX' end
+  if key == 'Fix' then return { { '', GRAY, 'FIX: sends AI usage, PC and Wi-Fi/speed state to the agent Jev picks' }, { '', GRAY, 'OK = sent' .. dot .. 'RUN = one is already working' .. dot .. 'ERR = see fix-requests log' } }, 'CTLX' end
   if key == 'Spd' then return { { '', GRAY, 'SPD: runs an internet speed test now (about 20 seconds)' .. dot .. 'plan in Settings' } }, 'CTLX' end
   if key == 'Col' then return { { '', GRAY, 'Collapse this section to a small pill' .. dot .. 'click the pill to bring it back' } }, nil end
   return nil, nil
@@ -836,6 +1049,9 @@ function ToggleRaw(key)
   if not t then return end
   persist(t.flag, V(t.flag, t.def) == '1' and '0' or '1')
   applyToggles()
+  -- V2.9: a longer / shorter value can change its card's measured width: reflow the whole bar at once
+  SKIN:Bang('!UpdateMeter', t.meter)
+  if extentsNow() ~= extentKey then Relayout() return end
   -- V2.6.1: measure the new value, then move its symbol + pill BEFORE the redraw, so the very first frame
   -- keeps the 2 px symbol gap and the pill still wraps the value (no wait for the next 1 s Update)
   SKIN:Bang('!UpdateMeter', t.meter)
@@ -868,14 +1084,19 @@ function Initialize()
   SKIN:Bang('!UpdateMeasure', 'mOsLight')
   applyTheme()
   applyToggles()
+  applyResetColors()
   LoadSpeed()
   Relayout()
 end
 
 function Update()
   counter = counter + 1
-  if applyTheme() then SKIN:Bang('!UpdateMeter', '*') end
+  local thChanged = applyTheme()
   applyToggles()
+  applyResetColors()
+  applySubColors()
+  if thChanged then SKIN:Bang('!UpdateMeter', '*') end
+  if V('CollapseAI', '0') ~= '1' and extentsNow() ~= extentKey then Relayout() end
   readPC()
   layoutLabels()
   layoutButtons()

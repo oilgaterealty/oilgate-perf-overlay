@@ -1,4 +1,4 @@
-"""Writes the OilgatePerf V2.8 unified top bar skin (UTF-16 LE, like the other OilgatePerf skins).
+"""Writes the OilgatePerf V2.9.2 unified top bar skin (UTF-16 LE, like the other OilgatePerf skins).
 
 What this does: builds ONE connected horizontal bar: AI USAGE | PC PERF | SPEED | display + action controls.
   * AI USAGE: Gemini (ring = Antigravity weekly; Colab / Flow / 3P left, paid API / reset / free API right),
@@ -16,6 +16,11 @@ What this does: builds ONE connected horizontal bar: AI USAGE | PC PERF | SPEED 
 Every ring is a full 360 degree circle starting at 6:00; as the value drops the arc drains
 counterclockwise back to 6:00. Each section collapses with one click to a tiny pill. No hotkeys.
 Layout, theme, bands, pills, labels, dropdowns and drawers are handled by @Resources\\TopBarLayout.lua.
+V2.9: reset countdown pills are colored by time left (TopBarLayout.lua ResetBand); sections are placed from
+measured extents with tighter section gaps.
+V2.9.2: 4-band reset expiry palette retaining existing palette tokens (green > 48h, yellow <= 48h, orange <= 24h,
+red <= 6h, gray unknown/passed), integer-pixel typographic hierarchy (Semibold 600 sub-readouts/captions/labels +
+Bold 700 ring anchors), and >= 5.3:1 WCAG AA contrast in both PILLS ON and PILLS OFF across Light and Night.
 
 Run: python Build-TopBar.py   (ASCII-only source; glyphs are inserted by code point.)
 TopBarConfig.inc (owner toggles) is only created when missing; missing V2.6 keys are appended,
@@ -111,15 +116,15 @@ SUBS = [
     ('GmFl', ['AI', 'Gm'], 'GmX', GM_LEFT_EDGE, MID, '#GmFlShow#', 'GmFlowCol', 'reel', 'Right'),
     ('Gm3p', ['AI', 'Gm'], 'GmX', GM_LEFT_EDGE, BOT, '#Gm3pShow#', 'Gm3pCol', 'duo', 'Right'),
     ('GmPd', ['AI', 'Gm'], 'GmX', GM_RIGHT_DX, TOP, '#GmPdShow#', 'GmPaidCol', 'key', 'Left'),
-    ('GmRs', ['AI', 'Gm'], 'GmX', GM_RIGHT_DX, MID, '#GeminiResetShort#', 'GmCol', 'clock', 'Left'),
+    ('GmRs', ['AI', 'Gm'], 'GmX', GM_RIGHT_DX, MID, '#GeminiResetShort#', 'GmRsCol', 'clock', 'Left'),
     ('GmFr', ['AI', 'Gm'], 'GmX', GM_RIGHT_DX, BOT, '#GmFrShow#', 'GmFreeCol', 'star', 'Left'),
     ('OaApi', ['AI', 'Oa'], 'OaX', RIGHT_DX, TOP, '#OaApiShow#', 'OaApiCol', 'key', 'Left'),
-    ('OaRs', ['AI', 'Oa'], 'OaX', RIGHT_DX, MID, '#OpenAIResetShort#', 'OaCol', 'clock', 'Left'),
+    ('OaRs', ['AI', 'Oa'], 'OaX', RIGHT_DX, MID, '#OpenAIResetShort#', 'OaRsCol', 'clock', 'Left'),
     ('Oa5h', ['AI', 'Oa', 'Oa5h'], 'OaX', RIGHT_DX, BOT, '#Oa5hTxt#', 'Oa5hCol', 'hourglass', 'Left'),
     ('ClApi', ['AI', 'Cl'], 'ClX', RIGHT_DX, TOP, '#ClApiShow#', 'ClApiCol', 'key', 'Left'),
-    ('ClRs', ['AI', 'Cl'], 'ClX', RIGHT_DX, MID, '#ClaudeResetShort#', 'ClCol', 'clock', 'Left'),
+    ('ClRs', ['AI', 'Cl'], 'ClX', RIGHT_DX, MID, '#ClaudeResetShort#', 'ClRsCol', 'clock', 'Left'),
     ('Cl5h', ['AI', 'Cl', 'Cl5h'], 'ClX', RIGHT_DX, BOT, '#Cl5hTxt#', 'Cl5hCol', 'hourglass', 'Left'),
-    ('GkRs', ['AI', 'Gk'], 'GkX', RIGHT_DX, MID, '#GrokResetShort#', 'GkCol', 'clock', 'Left'),
+    ('GkRs', ['AI', 'Gk'], 'GkX', RIGHT_DX, MID, '#GrokResetShort#', 'GkRsCol', 'clock', 'Left'),
 ]
 COLOR_ICONS = ('colab', 'duo')   # keep their own brand colors (no tint)
 
@@ -451,6 +456,7 @@ def layout_vars():
         out += [f'{n}LIX=0', f'{n}LTX=0']
     for n, *_ in BUTTONS:
         out += [f'{n}IX=0', f'{n}TX=0', f'{n}Hover=0,0,0,0']
+    out += [f'GmHitW={GM_W}', f'OaHitW={CARD_W}', f'ClHitW={CARD_W}', f'GkHitW={CARD_W}']
     return '\n'.join(out) + '\n'
 
 
@@ -500,11 +506,11 @@ ContextTitle12=Task Manager
 ContextAction12=["taskmgr.exe"]
 
 [Metadata]
-Name=OilgatePerf unified top bar (V2.7)
+Name=OilgatePerf unified top bar (V2.9.2)
 Author=Oilgate
-Information=One connected bar: AI USAGE (Gemini, OpenAI, Claude, Grok % left with pacing colors and crisp symbols; click Colab, Flow, Free API or a dollar readout to toggle % and original units), PC PERF (CPU, RAM, GPU, disk, C: free), SPEED (down, up, ping vs plan), plus a far-right control cluster: Theme, Pills, BG opacity menu, FIX, SPD, refresh and the Settings menu. Hover any part for a one-line-per-item drawer. Each section collapses to a pill with one click. Built by perf-overlay\\scripts\\Build-TopBar.py.
-Version=2.8
-License=Internal
+Information=One connected bar: AI USAGE (Gemini, OpenAI, Claude, Grok % left with pacing colors and crisp symbols; click Colab, Flow, Free API or a dollar readout to toggle % and original units), PC PERF (CPU, RAM, GPU, disk, C: free), SPEED (down, up, ping vs plan), plus a far-right control cluster: Theme, Pills, BG opacity menu, FIX, SPD, refresh and the Settings menu. Hover any part for a one-line-per-item drawer. Each section collapses to a pill with one click. Built by scripts\\Build-TopBar.py.
+Version=2.9.2
+License=MIT
 
 [Variables]
 @Include=#@#Common.inc
@@ -569,7 +575,7 @@ BarShadowFill=0,0,0,{sh25}
 SubFill=255,255,255,255
 Text=246,250,255
 Dim=190,206,224
-Edge=0,0,0,235
+Edge=0,0,0,242
 TrackDeep=4,9,18,174
 TrackRim=198,224,255,122
 TrackIn=1,5,12,178
@@ -581,7 +587,7 @@ PillBg=28,36,50,170
 PillStroke=255,255,255,85
 PillHi=255,255,255,95
 PillShadow=0,0,0,90
-PillBase=10,14,22,150
+PillBase=10,14,22,196
 PillTintA=70
 PillEdgeA=210
 DrawerBg=14,18,26,215
@@ -607,22 +613,28 @@ SpdPingTxt=--
 SpdDownCol=118,128,142
 SpdUpCol=118,128,142
 SpdPingCol=118,128,142
+; reset countdown colors by time left (set live by TopBarLayout.lua ResetBand; gray until classified)
+GmRsCol=118,128,142
+OaRsCol=118,128,142
+ClRsCol=118,128,142
+GkRsCol=118,128,142
 
-; ---------------------------------------------------------------- styles
+; ---------------------------------------------------------------- styles (V2.9.2 integer-pixel hierarchy)
 [tCap]
 FontFace=Segoe UI
-FontSize=6.5
-FontWeight=700
+FontSize=6.75
+FontWeight=600
 FontColor=#Dim#
 StringCase=Upper
 AntiAlias=1
 StringEffect=Border
 FontEffectColor=#Edge#
+InlineSetting=CharacterSpacing | 0.35 | 0.35
 DynamicVariables=1
 
 [tVal]
 FontFace=Segoe UI
-FontSize=8
+FontSize=8.25
 FontWeight=700
 FontColor=#Text#
 StringAlign=CenterCenter
@@ -634,7 +646,7 @@ DynamicVariables=1
 [tLbl]
 FontFace=Segoe UI
 FontSize=7
-FontWeight=700
+FontWeight=600
 FontColor=#Text#
 StringCase=Upper
 AntiAlias=1
@@ -642,11 +654,12 @@ StringEffect=Border
 FontEffectColor=#Edge#
 DynamicVariables=1
 
-; sub-readout: crisp fill + status-colored border (PILLS OFF); TopBarLayout.lua drops the border when pills are on
+; sub-readout: Semibold (600) for open digit counters + slightly tighter width; TopBarLayout.lua sets SubFill on pill
+; (PILLS ON) or high-contrast theme-calibrated status ink with #Edge# halo (PILLS OFF) so contrast stays >= 5.3:1
 [tSub]
 FontFace=Segoe UI
 FontSize=7
-FontWeight=700
+FontWeight=600
 FontColor=#SubFill#
 StringAlign=LeftCenter
 AntiAlias=1
@@ -657,7 +670,7 @@ DynamicVariables=1
 [tBtnTxt]
 FontFace=Segoe UI
 FontSize=7.5
-FontWeight=700
+FontWeight=600
 FontColor=#Text#
 StringAlign=CenterCenter
 AntiAlias=1
@@ -1026,11 +1039,11 @@ Text={MINUS}
     # ------------------------------------------------------------ hover / click hit areas (on top)
     out.append('\n; ================================================================ hit areas\n')
     hh = BH - HIT_Y
-    out.append(hit('GmHit', ['AI', 'Gm'], 'GmX', 0, HIT_Y, GM_W, hh, click('Gm') + hover('Gm')))
+    out.append(hit('GmHit', ['AI', 'Gm'], 'GmX', 0, HIT_Y, '#GmHitW#', hh, click('Gm') + hover('Gm')))
     for c in ('Oa', 'Cl'):
-        out.append(hit(c + 'Hit', ['AI', c], c + 'X', 0, HIT_Y, CARD_W, hh, click(c) + hover(c)))
-    out.append(hit('GkHit', ['AI', 'Gk'], 'GkX', 0, HIT_Y, CARD_W, hh, hover('Gk')))
-    out.append(hit('PCHit', ['PC'], 'PCX', 0, 13, 242, hh,
+        out.append(hit(c + 'Hit', ['AI', c], c + 'X', 0, HIT_Y, f'#{c}HitW#', hh, click(c) + hover(c)))
+    out.append(hit('GkHit', ['AI', 'Gk'], 'GkX', 0, HIT_Y, '#GkHitW#', hh, hover('Gk')))
+    out.append(hit('PCHit', ['PC'], 'PCX', 0, 13, '(#PCW#-2)', hh,
                    'LeftMouseUpAction=[!ActivateConfig "OilgatePerf\\Full" "Overlay.ini"]\n' + hover('PC')))
     out.append(hit('NETHit', ['NET'], 'NETX', 0, 13, 144, hh, hover('NET')))
     out.append(collapse_hit('AI', 'AI', 'AIW', 'CollapseAI', 'AIX'))
@@ -1063,10 +1076,10 @@ Group=Drawer
 Hidden=1
 X=0
 Y=0
-W=68
+W=74
 H=13
 FontFace=Segoe UI
-FontSize=6.5
+FontSize=6.75
 FontWeight=700
 FontColor=12,14,20
 StringAlign=Left
@@ -1083,7 +1096,7 @@ Hidden=1
 X=0
 Y=0
 FontFace=Segoe UI
-FontSize=8
+FontSize=8.25
 FontWeight=600
 FontColor=#Text#
 StringAlign=Left

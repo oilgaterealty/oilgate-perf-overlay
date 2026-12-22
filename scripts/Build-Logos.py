@@ -1,7 +1,15 @@
-﻿"""Build 78 TopBar symbols + 2 Liquid Glass orb lenses from official SVGs via 4x Chromium render."""
-import re
+"""Build 78 TopBar symbols + 2 Liquid Glass orb lenses from official SVGs via 8x Chromium supersampled render.
+
+V2.9.2 visual polish:
+  * 8x supersampling (SS=8) for smoother diagonal and circular anti-aliasing at 9/10/12 logical px (300% DPI).
+  * Size-adaptive halo filter so 9px and 10px micro-icons keep a crisp dark outer contour without flooding inner holes.
+  * Size-adaptive Lucide stroke weights + optical density balancing (chevrons/wifi/gauge up, dense cpu/grid/film calm)
+    and micro-size vector reinforcement on fine-ribbon brand marks (OpenAI, Grok, Claude).
+  * Sub-pixel optical centering for asymmetric glyphs while preserving >= 12% 4-side safety margin.
+"""
 from io import BytesIO
 from pathlib import Path
+import re
 
 from PIL import Image
 from playwright.sync_api import sync_playwright
@@ -11,7 +19,7 @@ SVG_OFFICIAL = RES / 'svg-official'
 SVG_BRANDS = SVG_OFFICIAL / 'brands'
 SVG_LUCIDE = SVG_OFFICIAL / 'lucide'
 OUT = RES / 'icons'
-SS = 4
+SS = 8
 SIZES = {'': 12, '_10': 10, '_9': 9}
 BRAND = ('gemini', 'openai', 'claude', 'grok')
 BRAND_SVG_MAP = {
@@ -35,19 +43,50 @@ COLORS = {
     'wrench': '#FF5862', 'speedo': '#38CCFF', 'refresh': '#F0F6FF', 'gear': '#F0F6FF',
 }
 ICON_NAMES = (*LUCIDE_MAP, 'colab', 'duo', *('logo_' + name for name in BRAND))
-MARGIN_RATIO = 0.14  # >=12% safety margin on all 4 sides (inner box <= 74%)
-ORB_SIZE = 44        # 38px orb + 3px outer specular glow margin each side
+MARGIN_RATIO = 0.135  # >=12% safety margin on all 4 sides
+ORB_SIZE = 44         # 38px orb + 3px outer specular glow margin each side
 
-FILTER = """
-<defs>
-  <filter id="halo" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
-    <feMorphology in="SourceAlpha" operator="dilate" radius="2.8" result="dil"/>
-    <feGaussianBlur in="dil" stdDeviation="0.7" result="blur"/>
-    <feFlood flood-color="#060A14" flood-opacity="0.92" result="ink"/>
-    <feComposite in="ink" in2="blur" operator="in" result="shadow"/>
-    <feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
-  </filter>
-</defs>"""
+# Size-adaptive Lucide stroke width + per-icon optical density multiplier
+BASE_STROKE = {12: 2.55, 10: 2.72, 9: 2.90}
+STROKE_SCALE = {
+    'down': 1.24, 'up': 1.24,
+    'ping': 1.10, 'speedo': 1.08, 'star': 1.08, 'wrench': 1.06,
+    'core': 0.93, 'checker': 0.94, 'reel': 0.93,
+}
+# Tight viewBox crop for Lucide icons whose paths occupy a small central region of 0..24
+OPTICAL_VIEWBOX = {
+    'down': '4.5 3.8 15 16.4',
+    'up': '4.5 3.6 15 16.4',
+}
+# Sub-pixel optical centering offsets as fractions of tile side (clamped well inside safety margin)
+OPTICAL_SHIFT = {
+    'ping': (0.0, 0.036),
+    'speedo': (-0.005, 0.024),
+    'tagpill': (0.022, 0.022),
+    'down': (0.0, 0.026),
+    'up': (0.0, -0.032),
+    'drive': (0.0, -0.018),
+    'storage': (0.014, 0.0),
+    'logo_grok': (-0.014, 0.0),
+}
+# Proportional dark halo parameters at SS=8 per logical target size (radius, blur)
+HALO_PARAMS = {12: (3.8, 1.0), 10: (3.1, 0.85), 9: (2.6, 0.72)}
+
+
+def _filters() -> str:
+    defs = ['<defs>']
+    for sz, (rad, blur) in HALO_PARAMS.items():
+        defs.append(
+            f'<filter id="halo_{sz}" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">'
+            f'<feMorphology in="SourceAlpha" operator="dilate" radius="{rad:.2f}" result="dil"/>'
+            f'<feGaussianBlur in="dil" stdDeviation="{blur:.2f}" result="blur"/>'
+            f'<feFlood flood-color="#060A14" flood-opacity="0.95" result="ink"/>'
+            f'<feComposite in="ink" in2="blur" operator="in" result="shadow"/>'
+            f'<feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge>'
+            f'</filter>'
+        )
+    defs.append('</defs>')
+    return ''.join(defs)
 
 
 def _extract_svg_inner(svg_text: str):
@@ -68,37 +107,52 @@ def _namespace_ids(markup: str, prefix: str) -> str:
     return markup
 
 
-def _brand_svg(brand: str, x: float, y: float, box: float, uid: str) -> str:
+def _brand_svg(brand: str, x: float, y: float, box: float, uid: str, size_px: int) -> str:
     raw = (SVG_BRANDS / BRAND_SVG_MAP[brand]).read_text(encoding='utf-8')
     vb, inner = _extract_svg_inner(raw)
     inner = _namespace_ids(inner, f'{uid}_{brand}')
-    extra = ' fill="#FFFFFF" color="#FFFFFF"' if brand in ('openai', 'grok') else ''
+    extra = ''
+    if brand == 'openai':
+        sw = 0.62 if size_px <= 9 else (0.42 if size_px == 10 else 0.20)
+        extra = f' fill="#FFFFFF" color="#FFFFFF" stroke="#FFFFFF" stroke-width="{sw:.2f}" stroke-linejoin="round"'
+    elif brand == 'grok':
+        sw = 0.36 if size_px <= 10 else 0.16
+        extra = f' fill="#FFFFFF" color="#FFFFFF" stroke="#FFFFFF" stroke-width="{sw:.2f}" stroke-linejoin="round"'
+    elif brand == 'claude':
+        sw = 0.38 if size_px <= 9 else (0.22 if size_px == 10 else 0.08)
+        extra = f' stroke="#D97757" stroke-width="{sw:.2f}" stroke-linejoin="round"'
     return (f'<svg x="{x:.2f}" y="{y:.2f}" width="{box:.2f}" height="{box:.2f}" '
             f'viewBox="{vb}" preserveAspectRatio="xMidYMid meet"{extra}>{inner}</svg>')
 
 
-def _lucide_svg(name: str, x: float, y: float, box: float, uid: str) -> str:
+def _lucide_svg(name: str, x: float, y: float, box: float, uid: str, size_px: int) -> str:
     raw = (SVG_LUCIDE / LUCIDE_MAP[name]).read_text(encoding='utf-8')
     vb, inner = _extract_svg_inner(raw)
+    vb = OPTICAL_VIEWBOX.get(name, vb)
     inner = _namespace_ids(inner, f'{uid}_{name}')
     color = COLORS.get(name, '#FFFFFF')
+    sw = BASE_STROKE.get(size_px, 2.65) * STROKE_SCALE.get(name, 1.0)
     return (f'<svg x="{x:.2f}" y="{y:.2f}" width="{box:.2f}" height="{box:.2f}" '
             f'viewBox="{vb}" preserveAspectRatio="xMidYMid meet" '
-            f'fill="none" stroke="{color}" stroke-width="2.45" '
+            f'fill="none" stroke="{color}" stroke-width="{sw:.2f}" '
             f'stroke-linecap="round" stroke-linejoin="round">{inner}</svg>')
 
 
-def symbol(name: str, width: int, side: int, uid: str) -> str:
+def symbol(name: str, width: int, side: int, uid: str, size_px: int) -> str:
     pad = side * MARGIN_RATIO
     box = side - 2.0 * pad
+    dx, dy = OPTICAL_SHIFT.get(name, (0.0, 0.0))
+    ox = pad + dx * side
+    oy = pad + dy * side
     if name in LUCIDE_MAP:
-        return _lucide_svg(name, pad, pad, box, uid)
+        return _lucide_svg(name, ox, oy, box, uid, size_px)
     if name == 'colab':
-        return _brand_svg('colab', pad, pad, box, uid)
+        return _brand_svg('colab', ox, oy, box, uid, size_px)
     if name == 'duo':
-        return (_brand_svg('openai', pad * 0.65, pad, box, uid + '_l')
-                + _brand_svg('claude', width - side + pad * 1.35, pad, box, uid + '_r'))
-    return _brand_svg(name.removeprefix('logo_'), pad, pad, box, uid)
+        shift = 0.028 * side
+        return (_brand_svg('openai', pad * 0.72 + shift, pad, box, uid + '_l', size_px)
+                + _brand_svg('claude', width - side + pad * 1.28 + shift, pad, box, uid + '_r', size_px))
+    return _brand_svg(name.removeprefix('logo_'), ox, oy, box, uid, size_px)
 
 
 def atlas():
@@ -112,12 +166,12 @@ def atlas():
         for name in ICON_NAMES:
             w = SS * (size * 2 + max(2, size // 4)) if name == 'duo' else h
             tiles[f'{name}{suffix}.png'] = (x, y, x + w, y + h)
-            artwork.append(f'<g transform="translate({x} {y})" filter="url(#halo)">'
-                           f'{symbol(name, w, h, f"s{size}_{name}")}</g>')
+            artwork.append(f'<g transform="translate({x} {y})" filter="url(#halo_{size})">'
+                           f'{symbol(name, w, h, f"s{size}_{name}", size)}</g>')
             x += w + gap
         width = max(width, x)
         y += h + gap
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{y}">{FILTER}{"".join(artwork)}</svg>'
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{y}">{_filters()}{"".join(artwork)}</svg>'
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
